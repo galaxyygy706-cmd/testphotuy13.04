@@ -1,0 +1,140 @@
+<!-- FIREBASE -->
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+
+<script>
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "pho-tuy.firebaseapp.com",
+  databaseURL: "https://pho-tuy-default-rtdb.firebaseio.com/",
+  projectId: "pho-tuy",
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// FIX: tránh nhiều listener
+let currentOrderRef = null;
+
+// ================= DATA =================
+const defaultTables = [
+  {id:1,name:"Bàn 1",status:"empty",type:"table"},
+  {id:2,name:"Bàn 2",status:"empty",type:"table"},
+  {id:101,name:"Bar 1",status:"empty",type:"bar"}
+];
+
+const defaultMenu = [
+  {ten:"Phở Túy",gia:50000,stock:100,img:"https://i.imgur.com/1.jpg"},
+  {ten:"Phở Đặc Biệt",gia:80000,stock:50,img:"https://i.imgur.com/2.jpg"}
+];
+
+let TABLES=[], MENU=[], currentTableId=null;
+
+// ================= LOAD =================
+db.ref("tables").once("value").then(s=>{
+  if(!s.exists()) db.ref("tables").set(defaultTables);
+});
+
+db.ref("menu").once("value").then(s=>{
+  if(!s.exists()) db.ref("menu").set(defaultMenu);
+});
+
+// realtime
+db.ref("tables").on("value", s=>{
+  TABLES = s.val() || [];
+  renderTables();
+});
+
+db.ref("menu").on("value", s=>{
+  MENU = s.val() || [];
+  renderMenu();
+});
+
+// ================= UI =================
+function renderTables(){
+  let html="";
+  TABLES.forEach(t=>{
+    html+=`
+    <div class="table ${t.status}" onclick="selectTable(${t.id})">
+      ${t.name}
+    </div>`;
+  });
+  document.getElementById("table-grid").innerHTML=html;
+}
+
+function renderMenu(){
+  let html="";
+  MENU.forEach((m,i)=>{
+    html+=`
+    <div class="menu-card">
+      <div>${m.ten} (${m.stock})</div>
+      <button onclick="addItem(${i})">+</button>
+    </div>`;
+  });
+  document.getElementById("menu").innerHTML=html;
+}
+
+// ================= ORDER =================
+function selectTable(id){
+  currentTableId=id;
+
+  // FIX: remove listener cũ
+  if(currentOrderRef) currentOrderRef.off();
+
+  currentOrderRef = db.ref("orders/"+id);
+
+  currentOrderRef.on("value", s=>{
+    renderOrder(s.val()||[]);
+  });
+}
+
+function addItem(i){
+  if(!currentTableId) return alert("Chọn bàn");
+
+  if(MENU[i].stock<=0) return alert("Hết hàng");
+
+  db.ref("orders/"+currentTableId).once("value").then(s=>{
+    let items = s.val()||[];
+    items.push(MENU[i]);
+
+    db.ref("orders/"+currentTableId).set(items);
+
+    updateStock(i,-1);
+    updateStatus(currentTableId,"ordering");
+  });
+}
+
+function renderOrder(items){
+  let total=0, html="";
+  items.forEach(i=>{
+    total+=i.gia;
+    html+=`<div>${i.ten} - ${i.gia}</div>`;
+  });
+
+  document.getElementById("order-container").innerHTML=html;
+  document.getElementById("total-price").innerText=total;
+}
+
+// ================= ACTION =================
+function updateStock(i,val){
+  if(MENU[i].stock+val<0) return;
+  MENU[i].stock+=val;
+  db.ref("menu").set(MENU);
+}
+
+function updateStatus(id,st){
+  let newTables = TABLES.map(t=>{
+    if(t.id===id) t.status=st;
+    return t;
+  });
+  db.ref("tables").set(newTables);
+}
+
+function pay(){
+  if(!currentTableId) return;
+
+  db.ref("orders/"+currentTableId).remove();
+  updateStatus(currentTableId,"empty");
+  alert("Thanh toán xong");
+}
+</script>
